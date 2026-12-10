@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Simple ACARS - GeoFS link script</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { margin: 0; background: #d4d0c8; font: 13px Tahoma, Verdana, sans-serif; color: #000; }
+#top { background: linear-gradient(#3b72c0, #2858a4 55%, #1f4b91); color: #fff; padding: 10px 16px; border-bottom: 2px solid #15386f; }
+#top h1 { margin: 0; font: bold 22px Arial, Helvetica, sans-serif; text-shadow: 1px 1px 0 #0d2a5c; }
+#top h1 b { color: #ffd34e; }
+#top div { font-size: 12px; color: #dce6f5; margin-top: 2px; }
+#main { max-width: 900px; margin: 14px auto; background: #fff; border: 1px solid #808080; padding: 14px 20px 20px; }
+h2 { font: bold 14px Tahoma, sans-serif; color: #0f2f5c; border-bottom: 1px solid #c0c0c0; padding-bottom: 3px; margin: 18px 0 8px; }
+ol li { margin-bottom: 5px; }
+.bar { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+button { font: 13px Tahoma, sans-serif; padding: 4px 16px; border: 1px solid #003c74; border-radius: 3px;
+  background: linear-gradient(#fff, #ecebe6 85%, #d6d0c5); cursor: pointer; }
+button:hover { border-color: #e8a03a; box-shadow: inset 0 0 0 1px #f9c86b; }
+#ok { color: #006000; font-weight: bold; }
+pre { background: #fbfbfb; border: 1px solid #7f9db9; padding: 10px; overflow: auto; max-height: 460px; font: 12px Consolas, Menlo, "Lucida Console", monospace; margin: 0; }
+.small { font-size: 11px; color: #555; }
+a { color: #0000cc; }
+</style>
+</head>
+<body>
+<div id="top"><h1>Simple <b>ACARS</b></h1><div>GeoFS link - the Tampermonkey script</div></div>
+<div id="main">
+<p>This script sends your GeoFS aircraft to Simple ACARS running on the same computer (Windows or Mac).
+Nothing goes anywhere else - Simple ACARS does the talking to your airline's website.</p>
+
+<h2>How to put it in</h2>
+<ol>
+<li>Install <b>Tampermonkey</b> in your browser (Chrome, Edge, Firefox). On a Mac with Safari, the free <i>Userscripts</i> app works too.</li>
+<li>Click <b>Copy the script</b> below.</li>
+<li>Click the Tampermonkey icon, then <b>Create a new script...</b></li>
+<li>Delete everything in the editor, paste (Ctrl+V, or Cmd+V on a Mac), then <b>File &gt; Save</b> (Ctrl+S).</li>
+<li>Start Simple ACARS, then open GeoFS. A little grey <b>Simple ACARS</b> box at the bottom left says
+<span style="color:#006000">&#9679;</span> sending when it works.</li>
+</ol>
+<p class="small">Had the old QuickTrack GeoFS link installed? Delete that one in Tampermonkey's dashboard first.
+If your browser asks whether geo-fs.com may talk to devices on your local network, click Allow.</p>
+
+<h2>The script</h2>
+<div class="bar"><button id="copy">Copy the script</button><span id="ok"></span>
+<span class="small">or <a href="simpleacars-geofs.user.js">open the .user.js file</a> (Tampermonkey offers to install it)</span></div>
+<pre id="code">// ==UserScript==
+// @name         Simple ACARS - GeoFS link
+// @namespace    quicktrack-acars
+// @version      1.9
+// @description  Sends your GeoFS aircraft to Simple ACARS running on this computer (Windows or Mac).
+// @match        https://www.geo-fs.com/geofs.php*
+// @match        https://geo-fs.com/geofs.php*
+// @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
+// @connect      127.0.0.1
+// @run-at       document-end
+// ==/UserScript==
+
+// How it works: a few times a second this reads where your plane is
+// and sends it to Simple ACARS on this computer (nothing goes anywhere
+// else - Simple ACARS does the talking to your airline&#x27;s website).
+// Start Simple ACARS first. If you changed &quot;GeoFS link port&quot; in the Simple ACARS
+// settings, change PORT below to match.
+
+(function () {
+    &#x27;use strict&#x27;;
+    var PORT = 49080;
+
+    var W = typeof unsafeWindow !== &#x27;undefined&#x27; ? unsafeWindow : window;
+    var last = null, gs = 0, busy = false, lastOk = 0, box = null;
+
+    // GeoFS names its planes in plain words; Simple ACARS and the website want ICAO type codes
+    var TYPES = [
+        [/a380/i, &#x27;A388&#x27;], [/a350/i, &#x27;A359&#x27;], [/a340/i, &#x27;A346&#x27;], [/a330/i, &#x27;A333&#x27;], [/a321/i, &#x27;A321&#x27;],
+        [/a320\s*neo|a20n/i, &#x27;A20N&#x27;], [/a320/i, &#x27;A320&#x27;], [/a319/i, &#x27;A319&#x27;], [/a318/i, &#x27;A318&#x27;],
+        [/a220|cs300/i, &#x27;BCS3&#x27;], [/737.?max|737-8|b38m/i, &#x27;B38M&#x27;], [/737.?700/i, &#x27;B737&#x27;],
+        [/737/i, &#x27;B738&#x27;], [/747.?8/i, &#x27;B748&#x27;], [/747/i, &#x27;B744&#x27;], [/757/i, &#x27;B752&#x27;], [/767/i, &#x27;B763&#x27;],
+        [/777.?300|777-3|77w/i, &#x27;B77W&#x27;], [/777/i, &#x27;B772&#x27;], [/787.?10/i, &#x27;B78X&#x27;], [/787/i, &#x27;B789&#x27;],
+        [/concorde/i, &#x27;CONC&#x27;], [/md.?11/i, &#x27;MD11&#x27;], [/dc.?3/i, &#x27;DC3&#x27;], [/crj.?900/i, &#x27;CRJ9&#x27;],
+        [/crj/i, &#x27;CRJ7&#x27;], [/e.?190/i, &#x27;E190&#x27;], [/e.?170|e.?jet/i, &#x27;E170&#x27;], [/atr.?72/i, &#x27;AT76&#x27;],
+        [/q400|dash.?8/i, &#x27;DH8D&#x27;], [/king ?air/i, &#x27;BE20&#x27;], [/172/i, &#x27;C172&#x27;], [/cub/i, &#x27;J3&#x27;],
+        [/pc.?7|pilatus/i, &#x27;PC7&#x27;], [/f.?16/i, &#x27;F16&#x27;], [/f.?18|hornet/i, &#x27;F18&#x27;], [/spitfire/i, &#x27;SPIT&#x27;]
+    ];
+
+    function icaoFor(name) {
+        for (var i = 0; i &lt; TYPES.length; i++) if (TYPES[i][0].test(name)) return TYPES[i][1];
+        return &#x27;&#x27;;
+    }
+
+    function nmBetween(a1, o1, a2, o2) {
+        var r = Math.PI / 180, dA = (a2 - a1) * r, dO = (o2 - o1) * r;
+        var h = Math.sin(dA / 2) * Math.sin(dA / 2) +
+                Math.cos(a1 * r) * Math.cos(a2 * r) * Math.sin(dO / 2) * Math.sin(dO / 2);
+        return 3440.065 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    }
+
+    function read() {
+        var g = W.geofs;
+        if (!g || !g.aircraft || !g.aircraft.instance || !g.animation) return null;
+        var ac = g.aircraft.instance, v = g.animation.values || {}, lla = ac.llaLocation;
+        if (!lla || isNaN(lla[0])) return null;
+        var now = Date.now(), lat = lla[0], lon = lla[1];
+        // GeoFS has no ground speed value we can count on, so work it out
+        if (last &amp;&amp; now &gt; last.t) {
+            var kt = nmBetween(last.lat, last.lon, lat, lon) / ((now - last.t) / 3600000);
+            if (kt &lt; 2000) gs = gs * 0.6 + kt * 0.4;
+        }
+        last = { t: now, lat: lat, lon: lon };
+        var name = &#x27;&#x27;;
+        try { name = ac.aircraftRecord.name || &#x27;&#x27;; } catch (e) { }
+        var d = {
+            lat: lat.toFixed(6), lon: lon.toFixed(6),
+            alt: Math.round(v.altitude != null ? v.altitude : lla[2] * 3.28084),
+            agl: Math.round(v.haglFeet || 0),
+            gs: Math.round(gs),
+            hdg: Math.round(v.heading360 || 0),
+            vs: Math.round(v.climbrate || 0),
+            gnd: v.groundContact ? 1 : 0,
+            icao: icaoFor(name)
+        };
+        // for the safety checks, when this GeoFS version has them
+        if (typeof v.kias === &#x27;number&#x27; &amp;&amp; isFinite(v.kias)) d.ias = Math.round(v.kias);
+        if (typeof v.atilt === &#x27;number&#x27; &amp;&amp; typeof v.aroll === &#x27;number&#x27; &amp;&amp; isFinite(v.atilt) &amp;&amp; isFinite(v.aroll)) {
+            d.pitch = v.atilt.toFixed(1);
+            d.bank = (-v.aroll).toFixed(1);
+        }
+        return d;
+    }
+
+    function status(ok) {
+        if (!box) {
+            box = document.createElement(&#x27;div&#x27;);
+            box.title = &#x27;Simple ACARS link - click to hide&#x27;;
+            box.style.cssText = &#x27;position:fixed;left:6px;bottom:6px;z-index:99999;padding:2px 6px;&#x27; +
+                &#x27;font:11px Tahoma,Verdana,sans-serif;background:#c0c0c0;color:#000;&#x27; +
+                &#x27;border:2px outset #e0e0e0;cursor:pointer;user-select:none&#x27;;
+            box.onclick = function () { box.style.display = &#x27;none&#x27;; };
+            document.body.appendChild(box);
+        }
+        box.innerHTML = &#x27;&lt;b style=&quot;color:#000080&quot;&gt;Simple ACARS&lt;/b&gt; &#x27; + (ok
+            ? &#x27;&lt;span style=&quot;color:#006000&quot;&gt;&amp;#9679;&lt;/span&gt; sending&#x27;
+            : &#x27;&lt;span style=&quot;color:#c00000&quot;&gt;&amp;#9679;&lt;/span&gt; Simple ACARS isn\&#x27;t running&#x27;);
+    }
+
+    function send(d) {
+        var body = Object.keys(d).map(function (k) { return k + &#x27;=&#x27; + encodeURIComponent(d[k]); }).join(&#x27;&amp;&#x27;);
+        var url = &#x27;http://127.0.0.1:&#x27; + PORT + &#x27;/geofs&#x27;;
+        busy = true;
+        function done(ok) { busy = false; if (ok) lastOk = Date.now(); }
+        if (typeof GM_xmlhttpRequest === &#x27;function&#x27;) {
+            GM_xmlhttpRequest({
+                method: &#x27;POST&#x27;, url: url, data: body, timeout: 2000,
+                headers: { &#x27;Content-Type&#x27;: &#x27;application/x-www-form-urlencoded&#x27; },
+                onload: function (r) { done(r.status === 200); },
+                onerror: function () { done(false); },
+                ontimeout: function () { done(false); }
+            });
+        } else {
+            fetch(url, { method: &#x27;POST&#x27;, body: body, headers: { &#x27;Content-Type&#x27;: &#x27;text/plain&#x27; } })
+                .then(function (r) { done(r.ok); }, function () { done(false); });
+        }
+    }
+
+    setInterval(function () {
+        var d = null;
+        try { d = read(); } catch (e) { }
+        if (d &amp;&amp; !busy) send(d);
+    }, 250);
+    setInterval(function () {
+        if (document.body) status(Date.now() - lastOk &lt; 3000);
+    }, 1000);
+})();
+</pre>
+</div>
+<script>
+document.getElementById('copy').onclick = function () {
+  var t = document.getElementById('code').textContent, ok = document.getElementById('ok');
+  function done() { ok.textContent = 'Copied! Now paste it into Tampermonkey.'; setTimeout(function () { ok.textContent = ''; }, 4000); }
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, fallback); else fallback();
+  function fallback() {
+    var a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select();
+    try { document.execCommand('copy'); done(); } catch (e) { ok.textContent = 'Select the code and copy it by hand.'; }
+    document.body.removeChild(a);
+  }
+};
+</script>
+</body>
+</html>
